@@ -211,6 +211,8 @@ module tb_bridge;
 
     // Main test sequence
     initial begin
+        $dumpfile("sim/bridge_wave.vcd");
+        $dumpvars(0, tb_bridge);
         HCLK = 0;
         HRESETn = 0;
 

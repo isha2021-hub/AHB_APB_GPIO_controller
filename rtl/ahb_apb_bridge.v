@@ -1,30 +1,26 @@
-
-
 module ahb_apb_bridge (
-    // AHB-Lite interface
-    input  wire        HCLK,
-    input  wire        HRESETn,
-    input  wire        HSEL,
-    input  wire [31:0] HADDR,
-    input  wire        HWRITE,
-    input  wire [1:0]  HTRANS,
-    input  wire [31:0] HWDATA,
-    input  wire        HREADY,
+    input wire HCLK,
+    input wire HRESETn,
+    input wire HSEL,
+    input wire [31:0] HADDR,
+    input wire HWRITE,
+    input wire [1:0] HTRANS,
+    input wire [31:0] HWDATA,
+    input wire HREADY,
 
-    output reg  [31:0] HRDATA,
-    output reg         HREADYOUT,
-    output reg         HRESP,
+    output reg [31:0] HRDATA,
+    output reg HREADYOUT,
+    output reg HRESP,
 
-    // APB3 interface
-    output reg  [31:0] PADDR,
-    output reg         PSEL,
-    output reg         PENABLE,
-    output reg         PWRITE,
-    output reg  [31:0] PWDATA,
+    output reg [31:0] PADDR,
+    output reg PSEL,
+    output reg PENABLE,
+    output reg PWRITE,
+    output reg [31:0] PWDATA,
 
-    input  wire [31:0] PRDATA,
-    input  wire        PREADY,
-    input  wire        PSLVERR
+    input wire [31:0] PRDATA,
+    input wire PREADY,
+    input wire PSLVERR
 );
 
     localparam IDLE       = 3'b000;
@@ -36,7 +32,7 @@ module ahb_apb_bridge (
 
     reg [2:0] state;
 
-    // Capture AHB address and control information
+    // AHB-to-APB state machine
     always @(posedge HCLK or negedge HRESETn) begin
         if (!HRESETn) begin
             state  <= IDLE;
@@ -48,7 +44,6 @@ module ahb_apb_bridge (
             case (state)
 
                 IDLE: begin
-                    // HTRANS[1] = 1 for NONSEQ or SEQ
                     if (HSEL && HTRANS[1] && HREADY) begin
                         PADDR  <= HADDR;
                         PWRITE <= HWRITE;
@@ -61,7 +56,6 @@ module ahb_apb_bridge (
                 end
 
                 WRITE_DATA: begin
-                    // AHB write data arrives in the next phase
                     PWDATA <= HWDATA;
                     state  <= SETUP;
                 end
@@ -71,14 +65,26 @@ module ahb_apb_bridge (
                 end
 
                 ACCESS: begin
-                    // Remain in ACCESS until APB peripheral is ready
-                    if (PREADY) begin
-                        if (PSLVERR)
-                            state <= ERROR_1;
-                        else
-                            state <= IDLE;
-                    end
-                end
+    if (PREADY) begin
+        if (PSLVERR) begin
+            state <= ERROR_1;
+        end
+        else if (HSEL && HTRANS[1] && HREADY) begin
+            // Accept the next AHB address while
+            // completing the current APB transfer
+            PADDR  <= HADDR;
+            PWRITE <= HWRITE;
+
+            if (HWRITE)
+                state <= WRITE_DATA;
+            else
+                state <= SETUP;
+        end
+        else begin
+            state <= IDLE;
+        end
+    end
+end
 
                 ERROR_1: state <= ERROR_2;
 
@@ -89,11 +95,31 @@ module ahb_apb_bridge (
         end
     end
 
-    // AHB and APB output control
+    // APB control signals: independent of PREADY
     always @(*) begin
-        PSEL      = 1'b0;
-        PENABLE   = 1'b0;
+        PSEL    = 1'b0;
+        PENABLE = 1'b0;
 
+        case (state)
+            SETUP: begin
+                PSEL    = 1'b1;
+                PENABLE = 1'b0;
+            end
+
+            ACCESS: begin
+                PSEL    = 1'b1;
+                PENABLE = 1'b1;
+            end
+
+            default: begin
+                PSEL    = 1'b0;
+                PENABLE = 1'b0;
+            end
+        endcase
+    end
+
+    // AHB response signals: do not drive APB controls here
+    always @(*) begin
         HRDATA    = 32'b0;
         HREADYOUT = 1'b0;
         HRESP     = 1'b0;
@@ -109,14 +135,10 @@ module ahb_apb_bridge (
             end
 
             SETUP: begin
-                PSEL    = 1'b1;
-                PENABLE = 1'b0;
+                HREADYOUT = 1'b0;
             end
 
             ACCESS: begin
-                PSEL    = 1'b1;
-                PENABLE = 1'b1;
-
                 if (PREADY) begin
                     if (PSLVERR) begin
                         HREADYOUT = 1'b0;
@@ -124,7 +146,6 @@ module ahb_apb_bridge (
                     else begin
                         HREADYOUT = 1'b1;
 
-                        // Return peripheral data for AHB reads
                         if (!PWRITE)
                             HRDATA = PRDATA;
                     end
@@ -149,5 +170,3 @@ module ahb_apb_bridge (
     end
 
 endmodule
-
-

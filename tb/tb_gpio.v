@@ -54,43 +54,45 @@ module tb_gpio;
     end
 
     // APB write task
-    task apb_write;
-        input [31:0] address;
-        input [31:0] data;
+   task apb_write(input [31:0] address, input [31:0] data);
+    integer wait_count;
+    begin
+        @(negedge PCLK);
+        PADDR  = address;
+        PWDATA = data;
+        PWRITE = 1;
+        PSEL   = 1;
+        PENABLE = 0;
 
-        begin
+        // APB SETUP phase
+        @(negedge PCLK);
+        PENABLE = 1;
+
+        // APB ACCESS phase
+        wait_count = 0;
+
+        while (PREADY !== 1'b1) begin
             @(negedge PCLK);
-            PADDR   = address;
-            PWDATA  = data;
-            PWRITE  = 1;
-            PSEL    = 1;
-            PENABLE = 0;
+            wait_count = wait_count + 1;
+        end
 
-            @(negedge PCLK);
-            PENABLE = 1;
+        // Complete exactly one APB transfer
+        @(posedge PCLK);
+        #1;
 
-            wait_count = 0;
-
-            while (PREADY !== 1'b1) begin
-                @(negedge PCLK);
-                wait_count = wait_count + 1;
-            end
-
-            @(posedge PCLK);
-            #1;
-
-            if (PSLVERR)
-                $display("WRITE ERROR at address %h", address);
-
-            @(negedge PCLK);
-            PSEL    = 0;
-            PENABLE = 0;
-            PWRITE  = 0;
-
+        if (PSLVERR)
+            $display("ERROR: Write failed at address %h", address);
+        else
             $display("WRITE: ADDR=%h DATA=%h WAIT=%0d",
                      address, data, wait_count);
-        end
-    endtask
+
+        // Deassert APB signals before another active clock edge
+        @(negedge PCLK);
+        PSEL    = 0;
+        PENABLE = 0;
+        PWRITE  = 0;
+    end
+endtask
 
     // APB read task
     task apb_read;
