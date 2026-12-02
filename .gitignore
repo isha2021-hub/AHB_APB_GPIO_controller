@@ -1,6 +1,17 @@
+
 # Simulation output
 *.vcd
 *.vvp
 
 # Temporary files
 *.log
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db
+
